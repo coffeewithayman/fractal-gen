@@ -18,14 +18,14 @@ const labels = (o) => Object.entries(o).map(([k, v]) => [k, v.label]);
 
 // ---- Settings ------------------------------------------------------------
 
-const LENGTHS = [15, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600];
+const LENGTHS = [15, 30, 60, 120, 180, 240, 300, 420, 600, 900, 1200];
 const FIELDS = [
   ['Zoom', [
     { key: 'formula', name: 'Fractal', type: 'select', options: labels(FORMULAS) },
     { key: 'region', name: 'Where to dive', type: 'select', when: (c) => c.formula === 'mandelbrot',
       options: [['any', 'Let the seed decide'], ...labels(REGIONS.mandelbrot), ['open', 'Anywhere on the edge']] },
-    { key: 'seconds', name: 'Length', type: 'steps', steps: LENGTHS, show: (v, c) => mmss(makeTimeline(c).seconds) },
-    { key: 'speed', name: 'Speed', type: 'range', min: 0.15, max: 2, step: 0.05, show: (v) => `${(2 ** v).toFixed(1)}× per second` },
+    { key: 'seconds', name: 'Length of video and music', type: 'steps', steps: LENGTHS, show: (v, c) => mmss(makeTimeline(c).seconds) },
+    { key: 'speed', name: 'Speed', type: 'range', min: 0.1, max: 2, step: 0.05, show: (v) => `doubles every ${(1 / v).toFixed(1)} s` },
     { key: 'direction', name: 'Direction', type: 'seg', options: [['in', 'Dive in'], ['out', 'Pull out']] },
     { key: 'finale', name: 'Destination', type: 'seg', options: [['mini', 'Hidden mini-set'], ['endless', 'Never arrives']] },
     { key: 'spin', name: 'Spin', type: 'range', min: -2, max: 2, step: 0.05, show: (v) => (v ? `${v > 0 ? '+' : ''}${v.toFixed(2)} turns/min` : 'None') },
@@ -52,8 +52,8 @@ const FIELDS = [
   ['Output', [
     { key: 'size', name: 'Size', type: 'select', options: labels(SIZES) },
     { key: 'fps', name: 'Frames per second', type: 'seg', number: true, options: [[24, '24'], [30, '30'], [60, '60']] },
-    { key: 'budget', name: 'Render time', type: 'seg', number: true, options: [[2, '2 min'], [5, '5'], [10, '10'], [20, '20'], [40, '40']],
-      note: 'Time left over is spent on sharper detail.' },
+    { key: 'detail', name: 'Detail', type: 'seg', number: true, options: [[1, 'Draft'], [2, 'Standard'], [3, 'Fine']],
+      note: 'Finer detail is smoother in motion and takes longer to render.' },
     { key: 'takes', name: 'Videos to make', type: 'range', min: 1, max: 6, step: 1, show: (v) => (v === 1 ? 'Just this one' : `${v}, each with a new seed`) },
   ]],
 ];
@@ -74,8 +74,16 @@ function clean(raw) {
   }
   return cfg;
 }
-const STORE = 'fractal-gen/settings';
-const load = () => { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } };
+const STORE = 'fractal-gen/settings-2', OLD_STORE = 'fractal-gen/settings';
+const load = () => {
+  try {
+    const now = localStorage.getItem(STORE);
+    if (now) return JSON.parse(now);
+    // First version: keep the look and sound, take the new 10-minute length and pace.
+    const { seconds, speed, budget, ...rest } = JSON.parse(localStorage.getItem(OLD_STORE)) ?? {};
+    return rest;
+  } catch { return null; }
+};
 let cfg = clean(load());
 const history = [];
 
@@ -154,7 +162,7 @@ function paintSettings() {
   $('undo').disabled = !history.length;
   const t = makeTimeline(cfg), many = cfg.takes > 1;
   $('generate').textContent = many ? `Generate ${cfg.takes} videos` : 'Generate';
-  $('plan').textContent = `${many ? 'Each: ' : ''}${mmss(t.seconds)} of video in about ${cfg.budget} minutes or less.${t.capped ? ' The zoom will run slower than set, because this fractal has reached its depth limit.' : ''}`;
+  $('plan').textContent = `${many ? 'Each: ' : ''}${mmss(t.seconds)} of video and music at ${SIZES[cfg.size].label}. Rendering time depends on your graphics card; an estimate appears once it starts.${t.capped ? ' The zoom will run slower than set, because this fractal has reached its depth limit.' : ''}`;
 }
 
 const roll = (lo, hi, step) => Math.round((lo + Math.random() * (hi - lo)) / step) * step;
@@ -163,7 +171,7 @@ $('surprise').onclick = () => {
   const style = from(STYLES);
   update({
     seed: newSeed(), formula: Math.random() < 0.6 ? 'mandelbrot' : from(FORMULAS), region: 'any',
-    speed: roll(0.4, 1.1, 0.05), spin: roll(-0.8, 0.8, 0.05),
+    speed: roll(0.2, 0.35, 0.05), spin: roll(-0.8, 0.8, 0.05),
     palette: Math.random() < 0.35 ? 'random' : from(PALETTES), density: roll(0.6, 1.8, 0.05),
     cycle: roll(-4, 4, 0.25), relief: roll(0.2, 0.9, 0.05), pulse: roll(0.2, 0.8, 0.05),
     style, bpm: Math.round(STYLES[style].bpm * (0.94 + Math.random() * 0.12)), scale: Math.random() < 0.6 ? STYLES[style].scale : from(SCALES),
@@ -180,7 +188,7 @@ $('seed').onblur = paintSettings;
 const view = $('view'), ctx = view.getContext('2d');
 const audio = new Audio();
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let scene = null, playing = !still, time = 24, lastTick = 0, waiting = false, dirty = true;
+let scene = null, playing = !still, time = 90, lastTick = 0, waiting = false, dirty = true;
 let previewId = 0, previewTimer = 0, soundOn = false, soundId = -1, active = null;
 let previewer = startPreviewer();
 
@@ -221,7 +229,7 @@ function queuePreview() {
 // Colour tweaks do not touch the soundtrack, so it can keep playing.
 let musicKey = '';
 function sameMusic() {
-  const { palette, density, cycle, relief, pulse, spin, fps, budget, takes, size, ...rest } = cfg;
+  const { palette, density, cycle, relief, pulse, spin, fps, detail, takes, size, ...rest } = cfg;
   const key = JSON.stringify([rest, SIZES[size].w / SIZES[size].h]), same = key === musicKey;
   musicKey = key;
   if (same && soundId >= 0) soundId = previewId;
@@ -234,8 +242,13 @@ function paintShot(shot) {
 }
 function paintScene() {
   $('facts').textContent = `Magnified 10${sup(scene.magnification)} times over ${scene.bars} bars`;
-  $('sections').replaceChildren(...scene.sections.map((s) => {
-    const d = el('div', { textContent: s.name });
+  const groups = []; // neighbouring parts of one section share a block
+  for (const s of scene.sections) {
+    const last = groups[groups.length - 1];
+    if (last?.name === s.name) { last.bars += s.bars; last.energy = Math.max(last.energy, s.energy); } else groups.push({ ...s });
+  }
+  $('sections').replaceChildren(...groups.map((s) => {
+    const d = el('div', { textContent: s.bars / scene.bars > 0.045 ? s.name : '' });
     d.style.flex = `${s.bars} 1 0`; d.style.height = `${28 + s.energy * 72}%`;
     return d;
   }));
@@ -382,7 +395,7 @@ function finishJob(job, m) {
   const { info } = m, size = SIZES[job.cfg.size];
   const video = el('video', { src: URL.createObjectURL(m.video), controls: true, playsInline: true, loop: true, preload: 'auto' });
   const btn = (text, onclick, className = '') => el('button', { type: 'button', textContent: text, onclick, className });
-  const facts = `${mmss(info.seconds)}, ${size.w} × ${size.h} at ${job.cfg.fps} fps, ${(m.video.size / 1e6).toFixed(0)} MB. Rendered in ${mmss(m.elapsed)} at ${m.detail.toFixed(1)}× detail.`;
+  const facts = `${mmss(info.seconds)}, ${size.w} × ${size.h} at ${job.cfg.fps} fps, ${(m.video.size / 1e6).toFixed(0)} MB. Rendered in ${mmss(m.elapsed)}.`;
   const copyBtn = btn('Copy Strudel code', () => copy(info.code, copyBtn));
   const recipe = btn('Copy settings', () => copy(JSON.stringify({ ...job.cfg, centre: [info.x, info.y] }, null, 2), recipe));
   job.node.className = 'job';

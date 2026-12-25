@@ -8,15 +8,24 @@ import { resolvePalette } from './palettes.js';
 import { Renderer } from './renderer.js';
 import { Mp4Writer } from './encode.js';
 
-const MIN_DETAIL = 0.6, MAX_DETAIL = 4;
 const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+
+// Finding a deep target takes seconds, so keep it while only the music or colours change.
+let found = { key: '' };
+function locate(cfg, octaves, aspect) {
+  const key = JSON.stringify([cfg.formula, cfg.region, cfg.finale, cfg.seed, octaves, aspect]);
+  if (found.key !== key) {
+    const target = scout({ type: cfg.formula, region: cfg.region, octaves, finale: cfg.finale, seed: cfg.seed });
+    found = { key, target, levels: surveyDepths(cfg.formula, target.orbit, target.octaves, aspect) };
+  }
+  return found;
+}
 
 /** Find the target and write the score. Pure function of the settings. */
 function prepare(cfg) {
   const timeline = makeTimeline(cfg);
   const { w, h } = SIZES[cfg.size], aspect = w / h;
-  const target = scout({ type: cfg.formula, region: cfg.region, octaves: timeline.octaves, finale: cfg.finale, seed: cfg.seed });
-  const levels = surveyDepths(cfg.formula, target.orbit, target.octaves, aspect);
+  const { target, levels } = locate(cfg, timeline.octaves, aspect);
   // Music leans on how intricate the picture is at that moment.
   const rough = levels.map((l) => Math.log(1 + (l.hi - l.lo) / Math.max(1, l.mid)));
   const lo = Math.min(...rough), hi = Math.max(...rough);
@@ -59,7 +68,7 @@ const VISUAL_KEYS = ['palette', 'density', 'cycle', 'relief', 'pulse', 'spin'];
 let sceneKey = '';
 
 function preview(cfg) {
-  const { size, fps, budget, ...rest } = cfg;
+  const { size, fps, detail: _, ...rest } = cfg;
   const shape = SIZES[size].w / SIZES[size].h;
   for (const k of VISUAL_KEYS) delete rest[k];
   const key = JSON.stringify([rest, shape]);
@@ -106,16 +115,15 @@ async function render(cfg, id) {
   stageFor(sc, w, h);
   const { gl } = renderer;
   // Largest plate the GPU can hold: texture side limit and about 1.2 GB for four plates.
-  const maxDetail = Math.min(MAX_DETAIL, renderer.maxTexture / Math.max(w, h), Math.sqrt(75e6 / (w * h)));
+  const detail = Math.min(cfg.detail, renderer.maxTexture / Math.max(w, h), Math.sqrt(75e6 / (w * h)));
 
   const frames = Math.round(timeline.seconds * cfg.fps), depths = [];
   for (let i = 0; i < frames; i++) depths.push(timeline.progress(i / cfg.fps) * target.octaves);
   const wanted = new Set(depths.flatMap((d) => platesFor(sc, d)));
   let workLeft = 0;
   for (const k of wanted) workLeft += renderer.plateWork(k, w, h);
-  const totalWork = workLeft;
 
-  // Time a few small plates to learn how fast this GPU is.
+  // Time a few small plates so the first estimate of the wait is a fair one.
   say('Timing your graphics card', 0.01);
   const top = Math.ceil(target.octaves), sample = [0.2, 0.55, 0.9].map((f) => Math.round(f * top));
   let units = 0, unitMs = 0;
@@ -128,29 +136,23 @@ async function render(cfg, id) {
   renderer.dropPlates(() => false);
 
   const writer = await Mp4Writer.open({ width: w, height: h, fps: cfg.fps, pcm });
-  const budgetMs = cfg.budget * 60000;
-  let frameMs = (w * h) / 4e4, lastShot = 0, used = [], platesLeft = wanted.size;
+  const pw = Math.round(w * detail), ph = Math.round(h * detail), taps = Math.max(2, Math.round(detail) + 1);
+  let frameMs = (w * h) / 1e5, lastShot = 0;
 
   for (let i = 0; i < frames; i++) {
     const need = platesFor(sc, depths[i]);
     renderer.dropPlates((k) => need.includes(k));
     for (const k of need) {
       if (renderer.plates.has(k)) continue;
-      // Spend whatever time is left on sharpness, never on running late.
-      const spare = budgetMs * 0.97 - (performance.now() - began) - (frames - i) * frameMs;
-      const speed = units / unitMs;
-      const s = Math.max(MIN_DETAIL, Math.min(maxDetail, Math.sqrt(Math.max(0, spare * speed) / workLeft)));
-      const pw = Math.min(renderer.maxTexture, Math.round(w * s)), ph = Math.min(renderer.maxTexture, Math.round(h * s));
       const ms = await renderer.renderPlate(k, pw, ph, breathe);
       const base = renderer.plateWork(k, w, h);
       // Recent plates count most: shader speed differs between shallow and deep.
-      units = units * 0.7 + (base * pw * ph) / (w * h); unitMs = unitMs * 0.7 + ms;
-      workLeft = Math.max(1, workLeft - base); platesLeft--; used.push(s);
+      units = units * 0.8 + base * detail * detail; unitMs = unitMs * 0.8 + ms;
+      workLeft -= base;
     }
     const t0 = performance.now();
     const look = lookAt(i / cfg.fps, cfg, timeline, target.octaves, sc.pulses);
-    const sharp = used[used.length - 1];
-    renderer.drawFrame({ ...look, taps: Math.max(2, Math.min(5, Math.round(sharp) + 1)) });
+    renderer.drawFrame({ ...look, taps });
     await writer.addFrame(renderer.canvas, i);
     if (gl.isContextLost()) throw new Error('The graphics driver reset. Try a lower resolution.');
     frameMs += (performance.now() - t0 - frameMs) * (i < 10 ? 0.3 : 0.05);
@@ -160,10 +162,10 @@ async function render(cfg, id) {
       lastShot = now;
       const scale = Math.min(1, 720 / Math.max(w, h));
       const shot = await createImageBitmap(renderer.canvas, { resizeWidth: Math.round(w * scale), resizeHeight: Math.round(h * scale), resizeQuality: 'medium' });
-      const plateEta = platesLeft ? (workLeft * sharp * sharp) / (units / unitMs) : 0;
+      const plateEta = (Math.max(0, workLeft) * detail * detail * unitMs) / units;
       const eta = (plateEta + (frames - i) * frameMs) / 1000, elapsed = (now - began) / 1000;
       postMessage({ type: 'progress', id, stage: 'Rendering', done: Math.max(0.01, elapsed / (elapsed + eta)), elapsed, eta,
-        frame: i + 1, frames, detail: sharp, at: i / cfg.fps, shot }, [shot]);
+        frame: i + 1, frames, shot }, [shot]);
       await breathe();
     }
   }
@@ -171,7 +173,7 @@ async function render(cfg, id) {
   const video = await writer.finish();
   renderer.clear();
   postMessage({ type: 'done', id, video, wav, info: sc.info, codecs: writer.codecs,
-    detail: used.reduce((a, b) => a + b, 0) / used.length, elapsed: (performance.now() - began) / 1000, work: totalWork });
+    elapsed: (performance.now() - began) / 1000 });
 }
 
 // ---- Messages: handled strictly one at a time ----------------------------

@@ -1,6 +1,6 @@
 // MP4 writing with WebCodecs. Output is streamed to the browser's private disk
 // storage when possible, so long 4K renders do not need gigabytes of memory.
-import { Muxer, ArrayBufferTarget, StreamTarget } from '../vendor/mp4-muxer.mjs';
+import { Muxer, StreamTarget } from '../vendor/mp4-muxer.mjs';
 import { SAMPLE_RATE } from './synth.js';
 
 const VIDEO = [
@@ -32,6 +32,25 @@ async function openDisk() {
   } catch { return null; }
 }
 
+/** Fallback when there is no private disk: pages that become Blobs once full. */
+export class PagedFile {
+  constructor() { this.pages = []; this.size = 0; }
+  write(data, at) {
+    const P = 1 << 23;
+    for (let done = 0; done < data.byteLength;) {
+      const n = Math.floor((at + done) / P), off = (at + done) % P, len = Math.min(P - off, data.byteLength - done);
+      while (this.pages.length <= n) this.pages.push(new Uint8Array(P));
+      this.pages[n].set(data.subarray(done, done + len), off);
+      done += len;
+    }
+    this.size = Math.max(this.size, at + data.byteLength);
+    // The first page holds the header, which is patched at the very end.
+    const settled = Math.floor(this.size / P) - 6;
+    for (let i = this.sealed ?? 1; i < settled; i++) { this.pages[i] = new Blob([this.pages[i]]); this.sealed = i + 1; }
+  }
+  blob() { return new Blob(this.pages).slice(0, this.size, 'video/mp4'); }
+}
+
 export class Mp4Writer {
   static async open({ width, height, fps, pcm }) {
     if (typeof VideoEncoder === 'undefined') {
@@ -46,11 +65,13 @@ export class Mp4Writer {
     w.fps = fps; w.error = null; w.pcm = pcm; w.audioAt = 0;
     w.codecs = { video: video.id, audio: audio?.id ?? null };
     w.disk = await openDisk();
+    w.memory = w.disk ? null : new PagedFile();
     w.muxer = new Muxer({
-      target: w.disk ? new StreamTarget({ chunked: true, onData: (data, position) => {
-        if (w.disk.handle.write(data, { at: position }) !== data.byteLength) throw new Error('Out of disk space for the video.');
-      } }) : new ArrayBufferTarget(),
-      fastStart: w.disk ? false : 'in-memory',
+      target: new StreamTarget({ chunked: true, onData: (data, position) => {
+        if (w.memory) w.memory.write(data, position);
+        else if (w.disk.handle.write(data, { at: position }) !== data.byteLength) throw new Error('Out of disk space for the video.');
+      } }),
+      fastStart: false,
       video: { codec: video.id, width, height, frameRate: fps },
       ...(audio ? { audio: { codec: audio.id, sampleRate: SAMPLE_RATE, numberOfChannels: 2 } } : {}),
     });
@@ -96,7 +117,7 @@ export class Mp4Writer {
     this.muxer.finalize();
     this.check();
     this.video.close(); this.audio?.close();
-    if (!this.disk) return new Blob([this.muxer.target.buffer], { type: 'video/mp4' });
+    if (!this.disk) return this.memory.blob();
     this.disk.handle.flush(); this.disk.handle.close();
     const file = await this.disk.file.getFile();
     return file.slice(0, file.size, 'video/mp4');

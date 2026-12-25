@@ -20,7 +20,7 @@ function config(style, i, extra = {}) {
 }
 
 Object.keys(STYLES).forEach((style, i) => {
-  for (const seconds of [15, 60, 240]) {
+  for (const seconds of [15, 60, 240, 600]) {
     test(`${style}, ${seconds}s: Strudel plays our score`, async () => {
       const cfg = config(style, i + seconds);
       const bars = fitBars(seconds, cfg.bpm);

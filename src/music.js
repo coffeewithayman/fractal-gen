@@ -25,28 +25,28 @@ export const STYLES = {
   techno: { label: 'Deep techno', bpm: 124, scale: 'phrygian',
     progs: [[0, 0, 5, 0], [0, 0, 1, 0], [0, 3, 0, 6]],
     pad: { sound: 'sawtooth', lpf: 700, gain: 0.32, attack: 0.3, release: 0.6 },
-    bass: { sound: 'sawtooth', gain: 0.62, rhythm: '..x.x.x...x.x.xx', lpf: 420, lpenv: 2, hold: 1, sustain: 0.4 },
+    bass: { sound: 'sawtooth', gain: 0.62, rhythm: '..x.x.x...x.x.xx', alt: 'x..x..x.x..x..x.', lpf: 420, lpenv: 2, hold: 1, sustain: 0.4 },
     arp: { sound: 'square', gain: 0.27, grid: 1, delaytime: 3 },
     lead: { fm: 3, fmh: 1.5, gain: 0.26 },
     kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.', hatGain: 0.32 },
   nightdrive: { label: 'Night drive', bpm: 100, scale: 'minor',
     progs: [[0, 5, 2, 6], [0, 3, 5, 4], [5, 6, 0, 0]],
     pad: { sound: 'supersaw', lpf: 1300, gain: 0.5, attack: 0.12, release: 0.5 },
-    bass: { sound: 'sawtooth', gain: 0.6, rhythm: 'x.x.x.x.x.x.x.x.', lpf: 520, lpenv: 1.5, hold: 1, sustain: 0.5 },
+    bass: { sound: 'sawtooth', gain: 0.6, rhythm: 'x.x.x.x.x.x.x.x.', alt: 'x..x..x.x..x..x.', lpf: 520, lpenv: 1.5, hold: 1, sustain: 0.5 },
     arp: { sound: 'square', gain: 0.25, grid: 1, delaytime: 3 },
     lead: { sound: 'sawtooth', gain: 0.27 },
     kick: 'x.......x.x.....', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', hatGain: 0.26 },
   dub: { label: 'Dub chamber', bpm: 116, scale: 'dorian',
     progs: [[0, 0, 3, 3], [0, 0, 6, 3], [0, 4, 0, 3]],
     pad: { sound: 'sawtooth', lpf: 1100, gain: 0.5, stab: '...x......x.....', attack: 0.01, release: 0.12, delay: 0.55 },
-    bass: { sound: 'sine', gain: 0.95, rhythm: 'x.....x...x..x..', lpf: 400, hold: 2, sustain: 0.8 },
+    bass: { sound: 'sine', gain: 0.95, rhythm: 'x.....x...x..x..', alt: 'x..x......x.x...', lpf: 400, hold: 2, sustain: 0.8 },
     arp: { sound: 'triangle', gain: 0.34, grid: 2, delaytime: 3 },
     lead: { fm: 2, fmh: 2, gain: 0.3 },
     kick: 'x...x...x...x...', snare: '................', hat: '..x...x...x..xx.', hatGain: 0.26 },
   broken: { label: 'Broken orbit', bpm: 136, scale: 'dorian',
     progs: [[0, 5, 3, 4], [0, 2, 6, 3], [0, 6, 5, 6]],
     pad: { sound: 'supersaw', lpf: 1000, gain: 0.42, attack: 0.4, release: 0.8 },
-    bass: { sound: 'triangle', gain: 0.9, rhythm: 'x..x..x...x..x..', lpf: 700, hold: 2, sustain: 0.7 },
+    bass: { sound: 'triangle', gain: 0.9, rhythm: 'x..x..x...x..x..', alt: 'x.....x.x...x...', lpf: 700, hold: 2, sustain: 0.7 },
     arp: { sound: 'triangle', gain: 0.42, grid: 1, delaytime: 3 },
     lead: { fm: 1.2, fmh: 4, gain: 0.3 },
     kick: 'x.....x...x.....', snare: '....x..x.x..x...', hat: 'x.x.x.x.x.x.x.x.', hatGain: 0.24 },
@@ -67,23 +67,35 @@ const ENERGY = { intro: 0.28, build: 0.55, main: 0.78, break: 0.34, peak: 1, out
 const GROWTH = { intro: 1, build: 1, main: 2, break: 1, peak: 2, outro: 0.35 };
 
 /** Split `bars` (a multiple of 4) into named sections, each a multiple of 4. */
-function plan(bars) {
-  const phrases = bars / 4;
+function plan(bars, bpm) {
+  const phrases = bars / 4, phraseTime = 960 / bpm;
   let names = SHAPES[Math.min(6, phrases)];
-  if (phrases > 20) names = ['intro', 'build', 'main', 'break', 'peak', 'break', 'main', 'break', 'build', 'peak', 'outro'];
-  else if (phrases > 12) names = ['intro', 'build', 'main', 'break', 'main', 'break', 'peak', 'outro'];
+  if (phrases > 12) {
+    // Long pieces are told as movements of about two minutes, each ending in a break.
+    const movements = Math.max(2, Math.round((phrases * phraseTime) / 130));
+    names = ['intro'];
+    for (let m = 1; m < movements; m++) names.push('build', m % 2 ? 'main' : 'peak', 'break');
+    names.push('build', 'peak', 'outro');
+  }
   const size = names.map(() => 1);
   for (let left = phrases - names.length; left > 0; left--) {
     let at = 0;
     names.forEach((n, i) => { if (size[i] / GROWTH[n] < size[at] / GROWTH[names[at]]) at = i; });
     size[at]++;
   }
-  let bar = 0;
-  return names.map((name, i) => {
-    const s = { name, bar, bars: size[i] * 4, energy: ENERGY[name] };
-    bar += s.bars;
-    return s;
+  const out = [];
+  let bar = 0, movement = 0;
+  names.forEach((name, i) => {
+    if (name === 'build' && i > 1) movement++;
+    // Rewrite the parts at least every 35 seconds or so.
+    const parts = Math.ceil(size[i] / Math.max(2, Math.round(35 / phraseTime)));
+    for (let p = 0; p < parts; p++) {
+      const len = Math.floor((size[i] + p) / parts) * 4;
+      out.push({ name, bar, bars: len, energy: Math.min(1, ENERGY[name] * (1 + 0.06 * p)), movement, part: p, parts });
+      bar += len;
+    }
   });
+  return out;
 }
 
 const hits = (grid, len = 1) => [...grid].flatMap((c, step) => (c === 'x' ? [{ step, len }] : []));
@@ -107,7 +119,10 @@ export function compose(cfg, bars, trace) {
     root + 12 * (octave + Math.floor(d / steps.length)) + steps[((d % steps.length) + steps.length) % steps.length];
   // Five-note scales need wider chord spacing to avoid clusters.
   const third = steps.length < 7 ? [0, 2, 3] : [0, 2, 4];
-  const prog = rng.pick(style.progs);
+  // Each movement gets its own chords, arp voice and bass line.
+  const first = rng.int(style.progs.length);
+  const progFor = (m) => style.progs[(first + m) % style.progs.length];
+  const swap = { triangle: 'square', square: 'triangle', sine: 'triangle' };
   const { orbit } = trace;
 
   // The orbit as a melody source: angle picks the note, radius the accent.
@@ -125,15 +140,20 @@ export function compose(cfg, bars, trace) {
   const cut = 2 ** ((cfg.bright - 0.5) * 3);
   const room = round(0.1 + cfg.space * 0.7, 2), roomsize = round(1.5 + cfg.space * 6, 1);
 
-  const sections = plan(bars).map((sec) => {
+  const sections = plan(bars, cfg.bpm).map((sec) => {
     const e = Math.min(1, sec.energy * (0.85 + 0.3 * trace.depthOf(sec.bar + sec.bars / 2)));
     const busy = Math.min(1, e * (0.45 + cfg.busy));
     const layers = [];
+    const prog = progFor(sec.movement), odd = sec.movement % 2 === 1;
+    // Melodic parts take eight bars to repeat wherever the section has room.
+    const long = sec.bars >= 8 ? [...prog, ...prog] : prog;
     const add = (id, orbitNo, sound, barsList, fx) => {
       if (barsList.some((b) => b.length)) layers.push({ id, orbit: orbitNo, sound, bars: barsList, fx });
     };
     const rise = sec.name === 'build' || sec.name === 'intro';
-    const sweep = (f) => (rise ? { from: Math.round(f * 0.45), to: Math.round(f) } : Math.round(f * (0.6 + 0.5 * e)));
+    // The opening filter keeps rising across a section that was split in parts.
+    const at01 = (p) => 0.45 + 0.55 * (p / sec.parts);
+    const sweep = (f) => (rise ? { from: Math.round(f * at01(sec.part)), to: Math.round(f * at01(sec.part + 1)) } : Math.round(f * (0.6 + 0.5 * e)));
     const echo = (sixteenths, amount) => ({ delay: round(amount * (0.35 + cfg.space), 2),
       delaytime: round((beat / 4) * sixteenths, 3), delayfeedback: 0.45 });
 
@@ -147,7 +167,7 @@ export function compose(cfg, bars, trace) {
     }
     if (cfg.layers.bass && sec.name !== 'intro' && !(sec.name === 'break' && !style.kick.includes('x'))) {
       const b = style.bass;
-      add('bass', 2, b.sound, prog.map((d, i) => hits(sec.name === 'break' ? 'x.......x.......' : b.rhythm).map((h) => {
+      add('bass', 2, b.sound, prog.map((d, i) => hits(sec.name === 'break' ? 'x.......x.......' : odd ? b.alt ?? b.rhythm : b.rhythm).map((h) => {
         const jump = b.hold < 3 && orbitNote(8).force > 0.93 - busy * 0.18;
         const low = degree(i === 3 && h.step >= 12 && busy > 0.6 ? d + 4 : d, -1);
         return { step: h.step, len: Math.min(sec.name === 'break' ? 7 : b.hold, 16 - h.step), notes: [(low > 45 ? low - 12 : low) + (jump ? 12 : 0)] };
@@ -156,7 +176,8 @@ export function compose(cfg, bars, trace) {
     }
     if (cfg.layers.arp && (sec.name !== 'intro' || cfg.busy > 0.4)) {
       const a = style.arp, count = 16 / a.grid;
-      add('arp', 3, a.sound, prog.map((d) => {
+      const voice = odd ? swap[a.sound] : a.sound, trim = voice === a.sound ? 1 : voice === 'square' ? 0.6 : 1.5;
+      add('arp', 3, voice, long.map((d) => {
         const list = [];
         for (let i = 0; i < count; i++) {
           const { pick, force } = orbitNote(third.length * 2);
@@ -165,13 +186,14 @@ export function compose(cfg, bars, trace) {
           list.push({ step: i * a.grid, len: a.grid, notes: [degree(d + third[pick % third.length], 1 + Math.floor(pick / third.length))] });
         }
         return list;
-      }), { gain: round(a.gain * (0.7 + 0.3 * e)), accents: a.grid === 1 ? [1, 0.6, 0.8, 0.6] : null,
+      }), { gain: round(a.gain * trim * (0.7 + 0.3 * e)), accents: a.grid === 1 ? [1, 0.6, 0.8, 0.6] : null,
         attack: 0.004, decay: 0.14, sustain: 0.15, release: 0.12, lpf: sweep(2600 * cut),
         pan: { slow: 5 }, room, roomsize, ...echo(a.delaytime, 0.45) });
     }
-    if (cfg.layers.lead && (sec.name === 'main' || sec.name === 'peak' || sec.name === 'break')) {
+    // Let a section settle before the lead joins, so long stretches keep growing.
+    if (cfg.layers.lead && (sec.name === 'break' || (['main', 'peak'].includes(sec.name) && (sec.part > 0 || sec.parts === 1)))) {
       const l = style.lead;
-      add('lead', 4, l.sound ?? 'sine', prog.map((d, bar) => {
+      add('lead', 4, l.sound ?? 'sine', long.map((d, bar) => {
         const list = [];
         for (let step = bar % 2 ? 2 : 0; step < 16;) {
           const { pick, force } = orbitNote(7);

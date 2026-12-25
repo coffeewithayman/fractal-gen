@@ -29,7 +29,7 @@ const FALLBACK = { mandelbrot: [-1.7548776662466927, 0, 3] };
 
 const quantile = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
 
-function walk(type, region, target, rng) {
+function walk(type, region, target, rng, patience) {
   const P = precisionFor(target);
   const reg = REGIONS[type][region] ?? OPEN[type];
   let cx = toFixed(reg.x, P), cy = toFixed(reg.y, P), r = reg.r;
@@ -56,6 +56,8 @@ function walk(type, region, target, rng) {
     const grid = probe(type, orbit, false, r, 1, n, n, cap);
     const esc = Array.from(grid).filter((v) => v >= 0).sort((a, b) => a - b);
     if (esc.length < 30) return found;
+    // Leave neighbourhoods that would be very slow to render at full depth.
+    if (quantile(esc, 0.5) > (300 + oct * 15) * patience) return found;
     const lo = quantile(esc, 0.72), hi = quantile(esc, 0.975);
     const picks = [];
     for (let i = 0; i < grid.length; i++) if (grid[i] >= lo && grid[i] <= hi) picks.push(i);
@@ -114,14 +116,13 @@ export function scout({ type, region, octaves, finale, seed }) {
   // The seed settles the region first, so easy regions do not win every time.
   if (region === 'any' && type === 'mandelbrot') region = rng.pick([...Object.keys(REGIONS.mandelbrot), 'open']);
   let best = null, cost = Infinity;
-  const attempts = Math.max(4, Math.round(14 - target / 18)); // deep walks cost more
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    for (const f of walk(type, region, target, rng)) {
+  for (let attempt = 0; attempt < 14; attempt++) {
+    for (const f of walk(type, region, target, rng, 1 + attempt * 0.35)) {
       const miss = finale === 'mini'
         ? Math.abs(f.octaves - target) / target
         : Math.max(0, target * 1.1 - f.octaves) / target;
       // Long orbits are slow to render; prefer cheaper targets when equal.
-      const c = miss + Math.max(0, f.period - 400 - target * 15) / 12000;
+      const c = miss + Math.max(0, f.period - 300 - target * 3) / 8000;
       if (c >= cost) continue;
       const total = c + blankness(type, f.orbit) * 0.2;
       if (total < cost) { cost = total; best = f; }

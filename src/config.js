@@ -12,14 +12,14 @@ export const SIZES = {
 };
 
 export const DEFAULTS = {
-  seed: 'glass-monsoon-58',
+  seed: 'salt-lantern-35',
   formula: 'mandelbrot', region: 'any', finale: 'mini', direction: 'in',
-  seconds: 60, speed: 0.6, spin: 0.25,
+  seconds: 600, speed: 0.3, spin: 0.25,
   palette: 'abyss', density: 1, cycle: 1.5, relief: 0.5, pulse: 0.45,
   style: 'nightdrive', root: 9, scale: 'minor', bpm: STYLES.nightdrive.bpm,
   busy: 0.5, bright: 0.5, space: 0.5, follow: 0.7,
   layers: { pad: true, bass: true, arp: true, lead: true, drums: true },
-  size: '1080p', fps: 30, budget: 10,
+  size: '1080p', fps: 30, detail: 2,
 };
 
 const A = ['velvet', 'amber', 'hollow', 'silver', 'quiet', 'feral', 'cobalt', 'paper', 'molten', 'distant', 'glass', 'rust', 'salt', 'lunar', 'woven', 'slow', 'bright', 'tidal'];
@@ -37,7 +37,8 @@ export function makeTimeline(cfg) {
   const bars = fitBars(cfg.seconds, cfg.bpm);
   const seconds = (bars * 240) / cfg.bpm;
   const ramp = Math.min(EASE, seconds / 4), cruise = seconds - ramp;
-  const wanted = Math.max(6, cruise * cfg.speed), limit = FORMULAS[cfg.formula].maxOctaves;
+  // Depth follows the requested length, so nudging the tempo never moves the target.
+  const wanted = Math.max(6, (cfg.seconds - Math.min(EASE, cfg.seconds / 4)) * cfg.speed), limit = FORMULAS[cfg.formula].maxOctaves;
   const travel = (t) => { // 0..1
     const s = Math.max(0, Math.min(seconds, t));
     if (s < ramp) return (s * s) / (2 * ramp) / cruise;
