@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fractal zoom generator</title>
+<meta name="claude:search" content="A fractal zoom video maker with a matching music generator. Choose a fractal, depth, colours and a musical style, watch a live preview, then press Generate to render an MP4 with a soundtrack composed from the same location. The music also exports as Strudel live-coding code. Dark plum studio layout with a large preview and a control panel. Also called a Mandelbrot zoom renderer or generative music video tool.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='9' cy='8' r='5' fill='%23ff6a4d'/><circle cx='3' cy='8' r='2.2' fill='%23ff6a4d'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Fractal zoom generator</h1>
+  <div class="seed">
+    <label for="seed">Seed</label>
+    <input id="seed" type="text" maxlength="60" spellcheck="false" autocomplete="off">
+    <button id="reseed" type="button">New seed</button>
+    <button id="surprise" type="button">Surprise me</button>
+    <button id="undo" type="button" disabled>Undo</button>
+  </div>
+</header>
+<main>
+  <section class="stage" aria-label="Preview">
+    <div class="screen" id="screen">
+      <canvas id="view" width="640" height="360"></canvas>
+      <p id="status" role="status">Finding a place to dive…</p>
+    </div>
+    <div class="transport">
+      <button id="play" type="button" aria-label="Play preview">Play</button>
+      <button id="sound" type="button" aria-pressed="false">Sound off</button>
+      <output id="clock">0:00 / 0:00</output>
+      <span id="facts"></span>
+    </div>
+    <div class="track">
+      <div id="sections" aria-hidden="true"></div>
+      <input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position in the video">
+    </div>
+    <details id="codebox">
+      <summary>Strudel code for this preview</summary>
+      <div class="row"><button id="copycode" type="button">Copy code</button><a id="opencode" target="_blank" rel="noopener">Open in Strudel</a></div>
+      <pre id="code" tabindex="0"></pre>
+    </details>
+  </section>
+  <form id="panel" aria-label="Settings">
+    <div id="groups"></div>
+    <div class="go">
+      <button id="generate" type="submit">Generate</button>
+      <p id="plan"></p>
+    </div>
+  </form>
+  <section class="runs" aria-label="Your videos">
+    <h2>Your videos</h2>
+    <p id="empty">Nothing rendered yet. Press Generate and the finished video, soundtrack and Strudel code appear here. Save what you like before closing the tab.</p>
+    <div id="jobs"></div>
+  </section>
+</main>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
